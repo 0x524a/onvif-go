@@ -368,6 +368,11 @@ green.
   [CHANGELOG.md](CHANGELOG.md) and [MIGRATION.md](MIGRATION.md) for
   migration details.
 
+## Sibling libraries
+
+- [onvif-rs](https://github.com/mickeyzzc/onvif-rs) — ONVIF device-side (server) library for Rust (published as crate `onvif-device-rs`)
+- [onvif-c](https://github.com/mickeyzzc/onvif-c) — ONVIF device-side library for ESP-IDF in plain C, ~10 KB footprint
+
 ## Attribution & license
 
 This project is a maintained continuation of
