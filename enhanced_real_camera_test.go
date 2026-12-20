@@ -4,7 +4,9 @@ package onvif_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +28,20 @@ func getTestCredentials(t *testing.T) (endpoint, username, password string) {
 	}
 
 	return endpoint, username, password
+}
+
+// skipIfUnsupported skips the test when err is a fault saying the camera lacks
+// the feature (ter:ActionNotSupported, e.g. .../ter:AudioNotSupported on a
+// camera without audio), and fails it for any other error.
+func skipIfUnsupported(t *testing.T, err error, operation string) {
+	t.Helper()
+
+	var fault *onvif.SOAPFaultError
+	if errors.As(err, &fault) && fault.HasSubcode("ter:ActionNotSupported") {
+		t.Skipf("%s not supported by this camera: %v", operation, err)
+	}
+
+	t.Fatalf("%s failed: %v", operation, err)
 }
 
 // TestEnhancedDeviceFeatures tests new Device service methods with real camera data
@@ -126,10 +142,8 @@ func TestEnhancedDeviceFeatures(t *testing.T) {
 			t.Error("Expected interface to have hardware address")
 		}
 
-		// Bosch camera has MTU of 1514
-		if iface.Info.MTU == 0 {
-			t.Error("Expected interface to have MTU")
-		}
+		// MTU is optional in the schema (the Reolink TrackMix omits it), so
+		// it is only logged.
 
 		t.Logf("Interface: Token=%s, Name=%s, HwAddr=%s, MTU=%d",
 			iface.Token, iface.Info.Name, iface.Info.HwAddress, iface.Info.MTU)
@@ -146,38 +160,47 @@ func TestEnhancedDeviceFeatures(t *testing.T) {
 			t.Fatalf("GetScopes failed: %v", err)
 		}
 
-		// Bosch camera has 8 scopes
 		if len(scopes) == 0 {
 			t.Fatal("Expected at least one scope")
 		}
 
-		// Check for expected scopes
-		foundManufacturer := false
+		// ONVIF Core makes the name and hardware scopes mandatory. The
+		// manufacturer name and the type scope vary or are absent (the Axis
+		// P3818-PVE publishes no type scope), so they are only logged.
+		const scopePrefix = "onvif://www.onvif.org/"
+
+		foundName := false
+		foundHardware := false
 		foundType := false
 		foundProfiles := 0
 
 		for _, scope := range scopes {
-			if scope.ScopeItem == "onvif://www.onvif.org/name/Bosch" {
-				foundManufacturer = true
+			item := strings.TrimPrefix(scope.ScopeItem, scopePrefix)
+			if item == scope.ScopeItem {
+				continue // not an ONVIF scope
 			}
-			if scope.ScopeItem == "onvif://www.onvif.org/type/Network_Video_Transmitter" {
+
+			switch {
+			case strings.HasPrefix(item, "name/"):
+				foundName = true
+			case strings.HasPrefix(item, "hardware/"):
+				foundHardware = true
+			case strings.HasPrefix(item, "type/"):
 				foundType = true
-			}
-			// Count ONVIF profiles
-			if len(scope.ScopeItem) > 30 && scope.ScopeItem[:30] == "onvif://www.onvif.org/Profile/" {
+			case strings.HasPrefix(item, "Profile/"):
 				foundProfiles++
 			}
 		}
 
-		if !foundManufacturer {
-			t.Error("Expected to find manufacturer scope")
+		if !foundName {
+			t.Error("Expected to find a name scope")
 		}
-		if !foundType {
-			t.Error("Expected to find device type scope")
+		if !foundHardware {
+			t.Error("Expected to find a hardware scope")
 		}
 
-		t.Logf("Scopes: Total=%d, Manufacturer=%v, Type=%v, Profiles=%d",
-			len(scopes), foundManufacturer, foundType, foundProfiles)
+		t.Logf("Scopes: Total=%d, Name=%v, Hardware=%v, Type=%v, Profiles=%d",
+			len(scopes), foundName, foundHardware, foundType, foundProfiles)
 	})
 
 	t.Run("GetUsers", func(t *testing.T) {
@@ -268,12 +291,11 @@ func TestEnhancedMediaFeatures(t *testing.T) {
 	t.Run("GetAudioSources", func(t *testing.T) {
 		sources, err := client.GetAudioSources(ctx)
 		if err != nil {
-			t.Fatalf("GetAudioSources failed: %v", err)
+			skipIfUnsupported(t, err, "GetAudioSources")
 		}
 
-		// Bosch camera has 1 audio source with 2 channels
 		if len(sources) == 0 {
-			t.Fatal("Expected at least one audio source")
+			t.Skip("Camera reports no audio sources")
 		}
 
 		source := sources[0]
@@ -288,12 +310,11 @@ func TestEnhancedMediaFeatures(t *testing.T) {
 	t.Run("GetAudioOutputs", func(t *testing.T) {
 		outputs, err := client.GetAudioOutputs(ctx)
 		if err != nil {
-			t.Fatalf("GetAudioOutputs failed: %v", err)
+			skipIfUnsupported(t, err, "GetAudioOutputs")
 		}
 
-		// Bosch camera has 1 audio output
 		if len(outputs) == 0 {
-			t.Fatal("Expected at least one audio output")
+			t.Skip("Camera reports no audio outputs")
 		}
 
 		output := outputs[0]
