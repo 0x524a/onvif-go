@@ -14,8 +14,13 @@ var (
 	// ErrAuthenticationRequired is returned when authentication is required but not provided.
 	ErrAuthenticationRequired = errors.New("authentication required")
 
-	// ErrAuthenticationFailed is returned when authentication fails.
-	ErrAuthenticationFailed = errors.New("authentication failed")
+	// ErrAuthenticationFailed is matched when the device refuses the
+	// credentials: an HTTP 401, or a SOAP fault whose subcode is ONVIF's
+	// ter:NotAuthorized or WS-Security's wsse:FailedAuthentication. ONVIF
+	// also answers ter:NotAuthorized when valid credentials lack the user
+	// level an operation needs, so this covers that case too. See
+	// ErrHTTPRequestFailed below for why this aliases internal/soap's sentinel.
+	ErrAuthenticationFailed = soap.ErrAuthenticationFailed
 
 	// ErrServiceNotSupported is returned when a service is not supported by the device.
 	ErrServiceNotSupported = errors.New("service not supported")
@@ -51,6 +56,12 @@ var (
 	// same sentinel internal/soap.Call returns, so errors.Is matches across
 	// the package boundary instead of comparing two distinct errors.New values.
 	ErrHTTPRequestFailed = soap.ErrHTTPRequestFailed
+
+	// ErrSOAPFault is matched by every error that carries a SOAP fault the
+	// device returned. Use errors.As with *SOAPFaultError to read its code and
+	// subcodes. See ErrHTTPRequestFailed above for why this aliases
+	// internal/soap's sentinel.
+	ErrSOAPFault = soap.ErrSOAPFault
 
 	// ErrEmptyResponseBody is returned when a response body is empty. See
 	// ErrHTTPRequestFailed above for why this aliases internal/soap's sentinel.
@@ -96,6 +107,20 @@ var (
 	ErrDownloadFailed = errors.New("download failed")
 )
 
+// SOAPFaultError is the error a call returns when the device answers with a SOAP
+// fault. Read it with errors.As:
+//
+//	var fault *onvif.SOAPFaultError
+//	if errors.As(err, &fault) && fault.HasSubcode("ter:InvalidArgVal") {
+//		// the device rejected an argument
+//	}
+//
+// Classify faults by Subcodes, not Reason: subcodes are defined by the ONVIF
+// and WS-Security specifications, while the reason text varies by vendor,
+// firmware and language. A fault meaning the credentials were refused also
+// matches ErrAuthenticationFailed with errors.Is.
+type SOAPFaultError = soap.FaultError
+
 // ONVIFError represents an ONVIF-specific error.
 type ONVIFError struct {
 	Code    string
@@ -117,9 +142,10 @@ func NewONVIFError(code, reason, message string) *ONVIFError {
 	}
 }
 
-// IsONVIFError checks if an error is an ONVIF error.
+// IsONVIFError reports whether err is, or wraps, an *ONVIFError or a SOAP
+// fault the device returned (*SOAPFaultError).
 func IsONVIFError(err error) bool {
 	var onvifErr *ONVIFError
 
-	return errors.As(err, &onvifErr)
+	return errors.As(err, &onvifErr) || errors.Is(err, ErrSOAPFault)
 }

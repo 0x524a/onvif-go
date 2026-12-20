@@ -65,7 +65,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Read request body
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		h.sendFault(w, "Receiver", "Failed to read request body", err.Error())
+		h.sendFault(w, "Receiver", "", "Failed to read request body", err.Error())
 
 		return
 	}
@@ -74,7 +74,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Extract action from raw XML first (before parsing)
 	action := h.extractAction(body)
 	if action == "" {
-		h.sendFault(w, "Sender", "Unknown action", "Could not determine request action")
+		h.sendFault(w, "Sender", "", "Unknown action", "Could not determine request action")
 
 		return
 	}
@@ -82,7 +82,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Parse SOAP envelope
 	var envelope originsoap.Envelope
 	if err := xml.Unmarshal(body, &envelope); err != nil {
-		h.sendFault(w, "Sender", "Invalid SOAP envelope", err.Error())
+		h.sendFault(w, "Sender", "", "Invalid SOAP envelope", err.Error())
 
 		return
 	}
@@ -92,7 +92,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// password empty by mistake) must not silently fall back to no-auth.
 	if h.username != "" || h.password != "" {
 		if !h.authenticate(envelope.Header) {
-			h.sendFault(w, "Sender", "Authentication failed", "Invalid username or password")
+			h.sendFault(w, "Sender", "ter:NotAuthorized", "Authentication failed", "Invalid username or password")
 
 			return
 		}
@@ -101,7 +101,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Find and execute handler
 	handler, ok := h.handlers[action]
 	if !ok {
-		h.sendFault(w, "Receiver", "Action not supported", fmt.Sprintf("No handler for action: %s", action))
+		h.sendFault(w, "Receiver", "ter:ActionNotSupported", "Action not supported",
+			fmt.Sprintf("No handler for action: %s", action))
 
 		return
 	}
@@ -109,7 +110,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Execute handler
 	response, err := handler(envelope.Body.Content)
 	if err != nil {
-		h.sendFault(w, "Receiver", "Handler error", err.Error())
+		h.sendFault(w, "Receiver", "", "Handler error", err.Error())
 
 		return
 	}
@@ -232,7 +233,7 @@ func (h *Handler) sendResponse(w http.ResponseWriter, response interface{}) {
 	// Marshal to XML
 	body, err := xml.MarshalIndent(envelope, "", "  ")
 	if err != nil {
-		h.sendFault(w, "Receiver", "Failed to marshal response", err.Error())
+		h.sendFault(w, "Receiver", "", "Failed to marshal response", err.Error())
 
 		return
 	}
@@ -247,12 +248,18 @@ func (h *Handler) sendResponse(w http.ResponseWriter, response interface{}) {
 	_, _ = w.Write(xmlBody)
 }
 
-// sendFault sends a SOAP fault response.
-func (h *Handler) sendFault(w http.ResponseWriter, code, reason, detail string) {
+// sendFault sends a SOAP fault response. subcode is an ONVIF error QName such
+// as "ter:NotAuthorized", or "" for none.
+func (h *Handler) sendFault(w http.ResponseWriter, code, subcode, reason, detail string) {
 	fault := &originsoap.Fault{
 		Code:   code,
 		Reason: reason,
 		Detail: detail,
+	}
+
+	if subcode != "" {
+		fault.TerNamespace = originsoap.ErrorNamespace
+		fault.Subcode = &originsoap.Subcode{Value: subcode}
 	}
 
 	envelope := &originsoap.Envelope{

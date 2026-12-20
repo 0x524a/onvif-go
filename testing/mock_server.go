@@ -648,7 +648,9 @@ func ExtractXMLElement(xml, element string) string {
 // SOAP Fault Support
 // =============================================================================
 
-// SOAPFault represents a SOAP fault for error responses.
+// SOAPFault represents a SOAP fault for error responses. Code is the fault
+// code followed by its subcodes, slash-separated and outermost first:
+// "env:Sender/ter:InvalidArgVal/ter:NoProfile".
 type SOAPFault struct {
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
@@ -679,19 +681,31 @@ var (
 	}
 )
 
-// GenerateFaultResponse creates a SOAP fault response XML.
+// GenerateFaultResponse creates a SOAP fault response XML. The first part of
+// fault.Code becomes the Code Value and each later part a nested Subcode, as
+// SOAP 1.2 and real cameras write them.
 func GenerateFaultResponse(fault SOAPFault) string {
 	detail := ""
 	if fault.Detail != "" {
 		detail = fmt.Sprintf("<soap:Detail>%s</soap:Detail>", fault.Detail)
 	}
 
+	parts := strings.Split(fault.Code, "/")
+
+	var subcodes strings.Builder
+	for _, sub := range parts[1:] {
+		fmt.Fprintf(&subcodes, "<soap:Subcode><soap:Value>%s</soap:Value>", sub)
+	}
+
+	subcodes.WriteString(strings.Repeat("</soap:Subcode>", len(parts)-1))
+
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:ter="http://www.onvif.org/ver10/error">
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:ter="http://www.onvif.org/ver10/error">
   <soap:Body>
     <soap:Fault>
       <soap:Code>
         <soap:Value>%s</soap:Value>
+        %s
       </soap:Code>
       <soap:Reason>
         <soap:Text xml:lang="en">%s</soap:Text>
@@ -699,7 +713,7 @@ func GenerateFaultResponse(fault SOAPFault) string {
       %s
     </soap:Fault>
   </soap:Body>
-</soap:Envelope>`, fault.Code, fault.Reason, detail)
+</soap:Envelope>`, parts[0], subcodes.String(), fault.Reason, detail)
 }
 
 // IsFaultResponse checks if a response body contains a SOAP fault.

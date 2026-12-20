@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SOAPFaultError`, the error a call returns for a SOAP fault, with `Code`, `Subcodes` (outermost first), `Reason` and `Detail`. Read it with `errors.As`; `HasSubcode` matches a subcode by local name, so `ter:NotAuthorized` matches whatever prefix the camera binds.
+- `ErrSOAPFault`, exported from the root package so `errors.Is(err, onvif.ErrSOAPFault)` works.
+
+### Fixed
+
+- SOAP fault subcodes are no longer dropped (#154). A wrong password used to read `SOAP fault: [SOAP-ENV:Sender] Authority failure`, losing the `ter:NotAuthorized` that tells it apart from a malformed request; it now reads `[SOAP-ENV:Sender/ter:NotAuthorized] Authority failure`. Subcodes had been lost since 1.2.0, when faults on non-200 responses started being parsed instead of dumped raw.
+- `ErrAuthenticationFailed` is now returned: it matches an HTTP 401 and a fault whose subcode is `ter:NotAuthorized` or `wsse:FailedAuthentication`. ONVIF also answers `ter:NotAuthorized` when the user's level is too low for the operation.
+- `IsONVIFError` reports true for SOAP faults, as the documentation always said.
+- Virtual camera: a wrong password answers `ter:NotAuthorized` and an unhandled action `ter:ActionNotSupported`, and the fault binds the `ter` prefix.
+- `onviftesting.GenerateFaultResponse` writes a fault code such as `env:Sender/ter:NotAuthorized` as a Code Value and nested Subcodes, and binds the `env` prefix, instead of one invalid Value.
+
 ## [1.3.1] - 2026-10-29
 
 Hardens the PTZ node and configuration option reads added in 1.3.0. A bad range bound no longer fails the whole call: it makes only its own range nil, so callers should nil-check `XRange` and `YRange`.

@@ -304,10 +304,14 @@ func main() {
 ```go
 info, err := client.GetDeviceInformation(ctx)
 if err != nil {
+    var fault *onvif.SOAPFaultError
+
     if errors.Is(err, context.DeadlineExceeded) {
         // Handle timeout
-    } else if onvif.IsONVIFError(err) {
-        // Handle SOAP fault
+    } else if errors.Is(err, onvif.ErrAuthenticationFailed) {
+        // Wrong username or password (HTTP 401, or a ter:NotAuthorized fault)
+    } else if errors.As(err, &fault) {
+        // Other SOAP fault: classify by fault.Subcodes, not the reason text
     } else {
         // Handle other errors
     }
