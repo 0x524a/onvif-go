@@ -60,14 +60,6 @@ func (b *Body) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	return nil
 }
 
-// Fault represents a SOAP fault.
-type Fault struct {
-	XMLName xml.Name `xml:"http://www.w3.org/2003/05/soap-envelope Fault"`
-	Code    string   `xml:"Code>Value"`
-	Reason  string   `xml:"Reason>Text"`
-	Detail  string   `xml:"Detail,omitempty"`
-}
-
 // Security represents WS-Security header.
 type Security struct {
 	XMLName        xml.Name       `xml:"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd Security"` //nolint:lll // Long XML namespace
@@ -189,11 +181,7 @@ func (c *Client) Call(ctx context.Context, endpoint, action string, request, res
 
 	// Check HTTP status
 	if resp.StatusCode != http.StatusOK {
-		if fault := parseFault(respBody); fault != nil {
-			return fmt.Errorf("%w with status %d: %w", ErrHTTPRequestFailed, resp.StatusCode, faultError(fault))
-		}
-
-		return fmt.Errorf("%w with status %d: %s", ErrHTTPRequestFailed, resp.StatusCode, string(respBody))
+		return statusError(resp.StatusCode, respBody)
 	}
 
 	// If response is empty, return immediately
@@ -220,7 +208,7 @@ func unmarshalResponse(respBody []byte, response interface{}) error {
 	}
 
 	if fault := envelope.Body.Fault; fault != nil {
-		return faultError(fault)
+		return newFaultError(fault)
 	}
 
 	// Body.UnmarshalXML always leaves Content holding a []byte here - Fault
@@ -246,14 +234,24 @@ func parseFault(respBody []byte) *Fault {
 	return envelope.Body.Fault
 }
 
-// faultError builds an error describing a SOAP fault, including its Detail
-// text when present.
-func faultError(fault *Fault) error {
-	if fault.Detail != "" {
-		return fmt.Errorf("%w: [%s] %s: %s", ErrSOAPFault, fault.Code, fault.Reason, fault.Detail)
-	}
+// statusError builds the error for a non-200 response. It carries the SOAP
+// fault in the body when there is one, else the raw body, and matches
+// ErrAuthenticationFailed on HTTP 401 whatever the body says.
+func statusError(status int, respBody []byte) error {
+	fault := parseFault(respBody)
+	unauthorized := status == http.StatusUnauthorized
 
-	return fmt.Errorf("%w: [%s] %s", ErrSOAPFault, fault.Code, fault.Reason)
+	switch {
+	case fault != nil && unauthorized:
+		return fmt.Errorf("%w with status %d: %w (%w)",
+			ErrHTTPRequestFailed, status, newFaultError(fault), ErrAuthenticationFailed)
+	case fault != nil:
+		return fmt.Errorf("%w with status %d: %w", ErrHTTPRequestFailed, status, newFaultError(fault))
+	case unauthorized:
+		return fmt.Errorf("%w with status %d: %w: %s", ErrHTTPRequestFailed, status, ErrAuthenticationFailed, respBody)
+	default:
+		return fmt.Errorf("%w with status %d: %s", ErrHTTPRequestFailed, status, respBody)
+	}
 }
 
 // createSecurityHeader creates a WS-Security header with username token digest.

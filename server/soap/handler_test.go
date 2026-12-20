@@ -224,7 +224,7 @@ func TestSendFault(t *testing.T) {
 	handler := NewHandler("", "")
 
 	w := httptest.NewRecorder()
-	handler.sendFault(w, "Sender", "Test error", "Test error message")
+	handler.sendFault(w, "Sender", "", "Test error", "Test error message")
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", w.Code)

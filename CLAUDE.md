@@ -141,7 +141,7 @@ onvif-go/
 **SOAP Layer** (`internal/soap/`):
 - WS-Security UsernameToken authentication with password digest (SHA-1)
 - XML marshaling/unmarshaling for ONVIF SOAP messages
-- Error handling with ONVIFError type
+- SOAP faults returned as `*FaultError` (aliased as `onvif.SOAPFaultError`), keeping the subcode chain
 - NOT exported - internal implementation detail
 
 **Discovery** (`discovery/`):
@@ -191,8 +191,8 @@ All network operations require `context.Context` as first parameter:
 - No blocking indefinitely
 
 ### Error Handling
-- Sentinel errors: `ErrServiceNotSupported`, `ErrAuthenticationFailed`
-- Typed errors: `ONVIFError` for SOAP faults
+- Sentinel errors: `ErrServiceNotSupported`, `ErrAuthenticationFailed` (HTTP 401 or a `ter:NotAuthorized` / `wsse:FailedAuthentication` fault), `ErrSOAPFault`
+- Typed errors: `*SOAPFaultError` for device faults; classify by `Subcodes` / `HasSubcode`, never by `Reason` text
 - Use `errors.Is()` and `errors.As()` for error checking
 - Always wrap errors with context: `fmt.Errorf("operation failed: %w", err)`
 

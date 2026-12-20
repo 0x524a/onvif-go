@@ -35,12 +35,9 @@ func newSOAPTestServer(t *testing.T, body string) *httptest.Server {
 // with a SOAP fault, for exercising the error return of a client method rather
 // than its response mapping.
 //
-// The fault is carried on HTTP 500 deliberately. internal/soap.Client.Call
-// decides success from the HTTP status and from whether the body parses into
-// the response type - it never consults Body.Fault - so the same fault served
-// with a 200 would unmarshal into an all-zero response and be reported to the
-// caller as success. 500 is also what SOAP 1.2 prescribes for a fault and what
-// real cameras send, so it is both the realistic and the effective choice.
+// The fault is carried on HTTP 500, which SOAP 1.2 prescribes for a fault and
+// most real cameras send. internal/soap.Client.Call reports a fault on a 200
+// too, but 500 exercises the path the status check takes.
 func newSOAPFaultTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 

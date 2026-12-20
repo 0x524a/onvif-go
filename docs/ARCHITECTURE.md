@@ -115,16 +115,27 @@ Strong typing throughout the API with comprehensive struct definitions:
 ### 4. Error Handling
 
 Multiple error handling strategies:
-- Sentinel errors for common cases (`ErrServiceNotSupported`, `ErrAuthenticationFailed`)
-- Typed `ONVIFError` for SOAP faults
+- Sentinel errors for common cases (`ErrServiceNotSupported`, `ErrAuthenticationFailed`, `ErrSOAPFault`)
+- Typed `*SOAPFaultError` for faults the device returns, carrying `Code`, `Subcodes`, `Reason` and `Detail`
 - Wrapped errors with context
+
+`ErrAuthenticationFailed` matches an HTTP 401 and a fault whose subcode is `ter:NotAuthorized` or
+`wsse:FailedAuthentication`, so a wrong password is told apart from a bad endpoint without matching
+the vendor's reason text. Classify other faults by subcode with `HasSubcode`, which ignores the prefix.
 
 ```go
 if err := client.ContinuousMove(ctx, profileToken, velocity, nil); err != nil {
-    if errors.Is(err, onvif.ErrServiceNotSupported) {
+    var fault *onvif.SOAPFaultError
+
+    switch {
+    case errors.Is(err, onvif.ErrServiceNotSupported):
         // Handle missing PTZ support
-    } else if onvif.IsONVIFError(err) {
-        // Handle SOAP fault
+    case errors.Is(err, onvif.ErrAuthenticationFailed):
+        // Wrong credentials, or the user's level is too low for the operation
+    case errors.As(err, &fault) && fault.HasSubcode("ter:InvalidArgVal"):
+        // The device rejected an argument
+    case onvif.IsONVIFError(err):
+        // Any other SOAP fault
     }
 }
 ```
